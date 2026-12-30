@@ -87,6 +87,11 @@ public class Snappy
     public static void arrayCopy(Object src, int offset, int byteLength, Object dest, int dest_offset)
             throws IOException
     {
+        if (src == null || dest == null) {
+            throw new NullPointerException("src or dest is null");
+        }
+        checkArrayRange(src, offset, byteLength, "src");
+        checkArrayRange(dest, dest_offset, byteLength, "dest");
         impl.arrayCopy(src, offset, byteLength, dest, dest_offset);
     }
 
@@ -502,6 +507,68 @@ public class Snappy
             throw new NullPointerException("input or output is null");
         }
         return impl.rawUncompress(input, inputOffset, inputLength, output, outputOffset);
+    }
+
+    /**
+     * Returns the byte size of the given primitive array
+     */
+    private static long byteLengthOf(Object array)
+    {
+        if (array instanceof byte[]) {
+            return ((byte[]) array).length;
+        }
+        if (array instanceof boolean[]) {
+            return ((boolean[]) array).length;
+        }
+        if (array instanceof char[]) {
+            return 2L * ((char[]) array).length;
+        }
+        if (array instanceof short[]) {
+            return 2L * ((short[]) array).length;
+        }
+        if (array instanceof int[]) {
+            return 4L * ((int[]) array).length;
+        }
+        if (array instanceof float[]) {
+            return 4L * ((float[]) array).length;
+        }
+        if (array instanceof long[]) {
+            return 8L * ((long[]) array).length;
+        }
+        if (array instanceof double[]) {
+            return 8L * ((double[]) array).length;
+        }
+        throw new IllegalArgumentException("not a primitive array: " + array.getClass().getName());
+    }
+
+    /**
+     * Ensures the byte range [offset, offset+length) lies within the given primitive array, since the native code
+     * accesses the array through a raw pointer without any bounds check.
+     */
+    private static void checkArrayRange(Object array, int offset, int length, String name)
+    {
+        long size = byteLengthOf(array);
+        if (offset < 0 || length < 0 || (long) offset + length > size) {
+            throw new IllegalArgumentException(String.format(
+                    "%s range [offset:%,d, length:%,d] is out of bounds for %s of %,d bytes",
+                    name, offset, length, name, size));
+        }
+    }
+
+    /**
+     * Ensures the element range [off, off+len) lies within a typed array of arrayLength elements, and that its byte
+     * offset and length fit in int, before converting them to a byte range.
+     */
+    static void checkElementRange(int arrayLength, int off, int len, int elementSize)
+    {
+        if (off < 0 || len < 0 || off > arrayLength - len) {
+            throw new IndexOutOfBoundsException(String.format(
+                    "range [off:%,d, len:%,d] is out of bounds for array of length %,d", off, len, arrayLength));
+        }
+        if ((long) (off + len) * elementSize > Integer.MAX_VALUE) {
+            throw new SnappyError(SnappyErrorCode.TOO_LARGE_INPUT, String.format(
+                    "byte size of range [off:%,d, len:%,d] exceeds Integer.MAX_VALUE", off, len));
+        }
     }
 
     /**
